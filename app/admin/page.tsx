@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronLeft, ChevronRight, LogOut, QrCode, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogOut, Nfc, QrCode, Users } from "lucide-react";
 import QRCode from "qrcode";
 import { attendancePageSize, getAttendance } from "@/lib/attendance";
 import { getCheckInUrl } from "@/lib/check-in-url";
@@ -38,9 +38,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <span className="event-badge"><span aria-hidden="true" /> MLH Hack Day</span>
           <h1>Organiser dashboard</h1>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <Link href="/admin/cards" className="button button-primary button-small"><Nfc size={17} aria-hidden="true" /> Student NFC cards</Link>
         <form action={logout}>
           <button type="submit" className="button button-secondary button-small"><LogOut size={17} aria-hidden="true" /> Sign out</button>
         </form>
+        </div>
       </div>
 
       <div className="dashboard-grid">
@@ -53,7 +56,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <RefreshAttendance />
           </div>
           {!attendance ? <p className="attendance-message text-danger" role="alert">Couldn’t load attendance. Try refreshing.</p>
-            : attendance.rows.length === 0 ? <p className="attendance-message">No check-ins yet. Share the check-in link to get started.</p>
+            : attendance.rows.length === 0 ? <p className="attendance-message">No check-ins yet. Create a student NFC credential or share the check-in link to get started.</p>
             : (
               <>
                 <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Student attendance table">
@@ -87,7 +90,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
           {qr && url ? (
             <>
-              <p className="text-sm leading-relaxed text-muted">Show students this QR code, or load the same URL into your NFC emulator.</p>
+              <p className="text-sm leading-relaxed text-muted">Students can scan this QR code and enter their details as a fallback. For phone-as-card attendance, use Student NFC cards above.</p>
               <Image className="share-qr" src={qr} width={240} height={240} alt="QR code for student check-in" unoptimized />
               <a href={url} className="share-url">{url}</a>
               <CopyCheckInLink url={url} />

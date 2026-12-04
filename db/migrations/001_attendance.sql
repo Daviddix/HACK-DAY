@@ -10,6 +10,3 @@ create table if not exists public.attendance (
 create index if not exists attendance_event_latest_idx
   on public.attendance (event_id, checked_in_at desc, id desc);
 
-alter table public.attendance enable row level security;
-revoke all on table public.attendance from public, anon, authenticated, service_role;
-grant select, insert on table public.attendance to service_role;

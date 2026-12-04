@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, RefreshCw } from "lucide-react";
 
@@ -30,6 +30,13 @@ export function CopyCheckInLink({ url }: { url: string }) {
 export function RefreshAttendance() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") startTransition(() => router.refresh());
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [router]);
 
   return (
     <button type="button" className="button button-secondary button-small" disabled={pending}

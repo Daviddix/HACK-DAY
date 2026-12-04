@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createClient } from "@supabase/supabase-js";
+import { DatabaseError, Pool } from "pg";
 import { requireOrganiser } from "@/lib/session";
 
 type AttendanceRow = {
@@ -10,31 +10,18 @@ type AttendanceRow = {
   matric_number: string;
   checked_in_at: string;
 };
-type AttendanceInput = Pick<AttendanceRow, "event_id" | "full_name" | "matric_number">;
-type Database = {
-  public: {
-    Tables: {
-      attendance: {
-        Row: AttendanceRow;
-        Insert: AttendanceInput;
-        Update: never;
-        Relationships: [];
-      };
-    };
-    Views: Record<never, never>;
-    Functions: Record<never, never>;
-  };
-};
+const globalDatabase = globalThis as typeof globalThis & { attendancePool?: Pool };
 
 function database() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) throw new Error("Supabase configuration is missing.");
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is missing.");
 
-  return createClient<Database>(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
-  });
+  if (!globalDatabase.attendancePool) {
+    const pool = new Pool({ connectionString, max: 5, connectionTimeoutMillis: 5000 });
+    pool.on("error", () => console.error("TapIn database connection failed"));
+    globalDatabase.attendancePool = pool;
+  }
+  return globalDatabase.attendancePool;
 }
 
 function eventId() {
@@ -43,17 +30,14 @@ function eventId() {
 
 export async function recordAttendance(fullName: string, matricNumber: string) {
   try {
-    const { error } = await database().from("attendance").insert({
-      event_id: eventId(),
-      full_name: fullName,
-      matric_number: matricNumber,
-    });
-
-    if (!error) return "recorded";
-    if (error.code === "23505") return "duplicate";
-    console.error("TapIn attendance insert failed", error.code);
-  } catch {
-    console.error("TapIn could not connect to the attendance database");
+    await database().query(
+      "INSERT INTO attendance (event_id, full_name, matric_number) VALUES ($1, $2, $3)",
+      [eventId(), fullName, matricNumber],
+    );
+    return "recorded";
+  } catch (error) {
+    if (error instanceof DatabaseError && error.code === "23505") return "duplicate";
+    console.error("TapIn attendance insert failed", error instanceof DatabaseError ? error.code : "connection error");
   }
 
   return "unavailable";
@@ -66,17 +50,20 @@ export async function getAttendance(page: number) {
 
   try {
     const start = (page - 1) * attendancePageSize;
-    const { data, count, error } = await database()
-      .from("attendance")
-      .select("id, full_name, matric_number, checked_in_at", { count: "exact" })
-      .eq("event_id", eventId())
-      .order("checked_in_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(start, start + attendancePageSize - 1);
-
-    if (!error && count !== null) return { rows: data, count };
-    if (error?.code === "PGRST103") return { rows: [], count: null };
-    console.error("TapIn attendance query failed", error?.code);
+    const pool = database();
+    const event = eventId();
+    const [result, total] = await Promise.all([
+      pool.query<Omit<AttendanceRow, "event_id" | "checked_in_at"> & { checked_in_at: Date }>(
+        `SELECT id, full_name, matric_number, checked_in_at FROM attendance
+         WHERE event_id = $1 ORDER BY checked_in_at DESC, id DESC LIMIT $2 OFFSET $3`,
+        [event, attendancePageSize, start],
+      ),
+      pool.query<{ count: string }>("SELECT count(*) FROM attendance WHERE event_id = $1", [event]),
+    ]);
+    return {
+      rows: result.rows.map((row) => ({ ...row, checked_in_at: row.checked_in_at.toISOString() })),
+      count: Number(total.rows[0].count),
+    };
   } catch {
     console.error("TapIn could not connect to the attendance database");
   }
